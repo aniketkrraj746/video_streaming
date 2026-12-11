@@ -1,0 +1,1375 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BeamP2P — Serverless WebRTC Screen Share</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            slate: {
+              850: '#151e32',
+              925: '#0c1220',
+              950: '#080c16',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    body {
+      background-color: #080c16;
+      color: #f1f5f9;
+      font-family: 'Inter', sans-serif;
+    }
+
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0f172a;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #475569;
+    }
+
+    /* Pulse animation for live status indicators */
+    @keyframes pulse-ring {
+      0% { transform: scale(0.85); opacity: 0.8; }
+      70% { transform: scale(1.6); opacity: 0; }
+      100% { transform: scale(1.6); opacity: 0; }
+    }
+    .animate-pulse-ring::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: 9999px;
+      background-color: inherit;
+      animation: pulse-ring 1.8s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+    }
+
+    /* Range input styling */
+    input[type=range] {
+      -webkit-appearance: none;
+      background: transparent;
+    }
+    input[type=range]::-webkit-slider-runnable-track {
+      height: 4px;
+      border-radius: 2px;
+      background: #334155;
+    }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      height: 14px;
+      width: 14px;
+      border-radius: 50%;
+      background: #6366f1;
+      margin-top: -5px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-indigo-500/30 selection:text-indigo-200">
+
+  <!-- Toast / Message Notification Banner -->
+  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none"></div>
+
+  <!-- Top Navigation Header -->
+  <header class="border-b border-slate-800/80 bg-slate-925/80 backdrop-blur-md sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center shadow-lg shadow-indigo-500/20">
+          <i data-lucide="cast" class="w-5 h-5 text-white"></i>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="font-bold text-lg tracking-tight text-white">BeamP2P</span>
+            <span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">Serverless</span>
+          </div>
+          <p class="text-xs text-slate-400 hidden sm:block">Zero-Backend Encrypted WebRTC Screen Sharing</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 sm:gap-3">
+        <button id="btn-how-it-works" class="text-xs sm:text-sm text-slate-300 hover:text-white bg-slate-800/70 hover:bg-slate-800 border border-slate-700/70 px-3 py-2 rounded-xl flex items-center gap-1.5 transition">
+          <i data-lucide="help-circle" class="w-4 h-4 text-indigo-400"></i>
+          <span>2-Tab Test Guide</span>
+        </button>
+        <button id="btn-reset-all" class="hidden text-xs sm:text-sm text-rose-300 hover:text-rose-200 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 px-3 py-2 rounded-xl flex items-center gap-1.5 transition">
+          <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+          <span>Switch Role</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content Area -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+
+    <!-- 2-Tab Quick Test & How It Works Collapsible Banner -->
+    <section id="guide-panel" class="hidden mb-6 bg-slate-900/90 border border-indigo-500/30 rounded-2xl p-5 shadow-xl">
+      <div class="flex items-start justify-between gap-4 mb-4">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-indigo-500/20 flex items-center justify-center text-indigo-400">
+            <i data-lucide="sparkles" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h2 class="font-semibold text-white text-sm sm:text-base">How Serverless Handshake Works (Test in 2 Browser Tabs)</h2>
+            <p class="text-xs text-slate-400">No servers, no accounts. Signaling tokens bundle all network ICE candidates directly into a single copyable code.</p>
+          </div>
+        </div>
+        <button id="btn-close-guide" class="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+        <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5">
+          <span class="inline-block font-mono font-semibold text-indigo-400 mb-1">STEP 1 — HOST TAB</span>
+          <p class="text-slate-300 leading-relaxed">Select <strong>Share Screen (Host)</strong>, choose quality/audio options, and click <strong>Start Screen Share</strong>. Wait 1–2s for ICE gathering to finish, then copy the generated <strong>Offer Code</strong>.</p>
+        </div>
+        <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5">
+          <span class="inline-block font-mono font-semibold text-emerald-400 mb-1">STEP 2 — VIEWER TAB</span>
+          <p class="text-slate-300 leading-relaxed">Open this page in a second tab or send the code to a peer. Choose <strong>Watch Screen (Viewer)</strong>, paste the Host's Offer Code, click <strong>Generate Answer Code</strong>, and copy the resulting <strong>Answer Code</strong>.</p>
+        </div>
+        <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5">
+          <span class="inline-block font-mono font-semibold text-violet-400 mb-1">STEP 3 — CONNECT</span>
+          <p class="text-slate-300 leading-relaxed">Return to the <strong>Host Tab</strong>, paste the Viewer's Answer Code into Step 3, and click <strong>Connect Peer</strong>. Direct encrypted P2P video starts immediately!</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 1: Role Selection Landing -->
+    <section id="role-selection-view" class="max-w-4xl mx-auto py-4 sm:py-10">
+      <div class="text-center mb-10">
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-900 border border-slate-800 text-xs text-slate-300 mb-4">
+          <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          End-to-End DTLS-SRTP Encrypted • Direct Peer-to-Peer
+        </div>
+        <h1 class="text-3xl sm:text-4xl font-bold text-white tracking-tight mb-3">
+          Share your screen without a server.
+        </h1>
+        <p class="text-slate-400 max-w-xl mx-auto text-sm sm:text-base">
+          Choose whether you are broadcasting your screen or tuning in to watch a peer's stream. All connection metadata is exchanged via compact copy-paste codes.
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <!-- Host Card -->
+        <button id="select-host-btn" class="group text-left bg-slate-900/70 hover:bg-slate-900 border border-slate-800 hover:border-indigo-500/60 rounded-2xl p-6 sm:p-8 transition-all duration-200 shadow-xl hover:shadow-indigo-500/10 flex flex-col justify-between">
+          <div>
+            <div class="w-12 h-12 rounded-2xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-400 group-hover:scale-105 group-hover:bg-indigo-500 group-hover:text-white transition-all mb-5">
+              <i data-lucide="monitor-up" class="w-6 h-6"></i>
+            </div>
+            <h2 class="text-xl font-bold text-white mb-2 flex items-center gap-2">
+              Share Screen
+              <span class="text-xs font-medium px-2 py-0.5 rounded-md bg-slate-800 text-slate-300">Host</span>
+            </h2>
+            <p class="text-sm text-slate-400 leading-relaxed mb-6">
+              Capture a display, application window, or browser tab with optional system audio and generate a single connection code for your viewer.
+            </p>
+          </div>
+          <div class="flex items-center text-sm font-semibold text-indigo-400 group-hover:text-indigo-300">
+            <span>Start as Host</span>
+            <i data-lucide="arrow-right" class="w-4 h-4 ml-1.5 group-hover:translate-x-1 transition-transform"></i>
+          </div>
+        </button>
+
+        <!-- Viewer Card -->
+        <button id="select-viewer-btn" class="group text-left bg-slate-900/70 hover:bg-slate-900 border border-slate-800 hover:border-emerald-500/60 rounded-2xl p-6 sm:p-8 transition-all duration-200 shadow-xl hover:shadow-emerald-500/10 flex flex-col justify-between">
+          <div>
+            <div class="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 group-hover:scale-105 group-hover:bg-emerald-500 group-hover:text-white transition-all mb-5">
+              <i data-lucide="tv" class="w-6 h-6"></i>
+            </div>
+            <h2 class="text-xl font-bold text-white mb-2 flex items-center gap-2">
+              Watch Screen
+              <span class="text-xs font-medium px-2 py-0.5 rounded-md bg-slate-800 text-slate-300">Viewer</span>
+            </h2>
+            <p class="text-sm text-slate-400 leading-relaxed mb-6">
+              Paste an Offer Code from a Host to generate your Answer Code, then watch the live low-latency stream with fullscreen, PiP, and live telemetry.
+            </p>
+          </div>
+          <div class="flex items-center text-sm font-semibold text-emerald-400 group-hover:text-emerald-300">
+            <span>Join as Viewer</span>
+            <i data-lucide="arrow-right" class="w-4 h-4 ml-1.5 group-hover:translate-x-1 transition-transform"></i>
+          </div>
+        </button>
+      </div>
+    </section>
+
+    <!-- VIEW 2: HOST WORKFLOW -->
+    <section id="host-view" class="hidden space-y-6">
+      <!-- Host Header Bar -->
+      <div class="flex flex-wrap items-center justify-between gap-4 bg-slate-900/80 border border-slate-800 rounded-2xl p-4 sm:px-6">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
+            <i data-lucide="monitor-up" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h2 class="font-bold text-white text-base sm:text-lg">Host Broadcast Console</h2>
+            <p class="text-xs text-slate-400">Configure capture settings, share your Offer Code, and accept the Viewer's Answer</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-3">
+          <div id="host-status-badge" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700">
+            <span class="relative flex h-2 w-2">
+              <span id="host-status-dot" class="relative inline-flex rounded-full h-2 w-2 bg-slate-400"></span>
+            </span>
+            <span id="host-status-text">Idle — Ready to Share</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sandbox / Iframe Warning Banner (shown automatically if getDisplayMedia fails or inside iframe) -->
+      <div id="sandbox-warning-banner" class="hidden bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div class="flex items-start gap-3">
+          <i data-lucide="alert-triangle" class="w-5 h-5 text-amber-400 shrink-0 mt-0.5"></i>
+          <div class="text-xs sm:text-sm">
+            <p class="font-semibold text-amber-300">Screen Capture Restricted in Embedded Preview</p>
+            <p class="text-amber-200/80 mt-0.5" id="sandbox-warning-reason">
+              This embedded preview frame restricts <code>display-capture</code> via Permissions Policy. You can test the live P2P handshake immediately using the <strong>Synthetic Test Stream</strong>, or download this file and open it directly in Chrome/Edge/Firefox for full desktop screen sharing.
+            </p>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <button id="btn-download-standalone" class="bg-slate-800 hover:bg-slate-700 text-amber-200 border border-amber-500/30 font-medium text-xs px-3.5 py-2.5 rounded-xl transition flex items-center gap-1.5">
+            <i data-lucide="download" class="w-4 h-4"></i>
+            <span>Download HTML</span>
+          </button>
+          <button id="btn-start-synthetic" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs px-4 py-2.5 rounded-xl transition flex items-center gap-1.5 shadow-lg shadow-amber-500/10">
+            <i data-lucide="cpu" class="w-4 h-4"></i>
+            <span>Use Synthetic Stream</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Main Host Grid: Left = Preview & Controls, Right = 3-Step Signaling -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- Left Column (7 cols): Capture Settings & Local Preview -->
+        <div class="lg:col-span-7 space-y-6">
+          <!-- Local Video Preview Box -->
+          <div class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
+            <div class="px-4 py-3 border-b border-slate-800 flex items-center justify-between bg-slate-925/60">
+              <div class="flex items-center gap-2 text-xs font-medium text-slate-300">
+                <i data-lucide="eye" class="w-4 h-4 text-indigo-400"></i>
+                <span>Local Stream Preview</span>
+              </div>
+              <span id="host-stream-meta" class="text-[11px] font-mono text-slate-400">No active source</span>
+            </div>
+
+            <div class="relative aspect-video bg-slate-950 flex items-center justify-center overflow-hidden">
+              <video id="host-preview-video" autoplay muted playsinline class="w-full h-full object-contain hidden"></video>
+              <!-- Offscreen / Fallback Canvas for Synthetic Stream Mode -->
+              <canvas id="synthetic-canvas" width="1280" height="720" class="hidden"></canvas>
+
+              <!-- Empty State Placeholder -->
+              <div id="host-preview-placeholder" class="text-center p-6 max-w-sm">
+                <div class="w-14 h-14 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center mx-auto mb-3 text-slate-500">
+                  <i data-lucide="monitor" class="w-7 h-7"></i>
+                </div>
+                <p class="text-sm font-medium text-slate-300 mb-1">No Screen Captured Yet</p>
+                <p class="text-xs text-slate-500">Select your preferred resolution & framerate below, then click "Start Screen Share".</p>
+              </div>
+            </div>
+
+            <!-- Capture Configuration & Action Bar -->
+            <div class="p-4 sm:p-5 bg-slate-900/95 border-t border-slate-800 space-y-4">
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <!-- Resolution Hint -->
+                <div>
+                  <label for="opt-resolution" class="block text-[11px] font-medium text-slate-400 mb-1">Resolution Hint</label>
+                  <select id="opt-resolution" class="w-full bg-slate-950 border border-slate-700/80 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500">
+                    <option value="native">Native Display</option>
+                    <option value="1080" selected>1080p (Full HD)</option>
+                    <option value="720">720p (HD / Fast)</option>
+                  </select>
+                </div>
+
+                <!-- Framerate Hint -->
+                <div>
+                  <label for="opt-fps" class="block text-[11px] font-medium text-slate-400 mb-1">Framerate Hint</label>
+                  <select id="opt-fps" class="w-full bg-slate-950 border border-slate-700/80 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500">
+                    <option value="60">60 FPS (Smooth Motion)</option>
+                    <option value="30" selected>30 FPS (Balanced)</option>
+                    <option value="15">15 FPS (Slides / Low BW)</option>
+                  </select>
+                </div>
+
+                <!-- System Audio Toggle -->
+                <div>
+                  <label class="block text-[11px] font-medium text-slate-400 mb-1">System / Tab Audio</label>
+                  <label class="flex items-center justify-between bg-slate-950 border border-slate-700/80 rounded-xl px-3 py-2 cursor-pointer select-none">
+                    <span class="text-xs text-slate-200">Include Audio</span>
+                    <input id="opt-audio" type="checkbox" checked class="sr-only peer" />
+                    <div class="w-8 h-4 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-3 after:w-3 after:transition-all relative peer-checked:bg-indigo-500"></div>
+                  </label>
+                </div>
+              </div>
+
+              <!-- Primary Capture Controls -->
+              <div class="flex flex-wrap items-center gap-3 pt-1">
+                <button id="btn-start-share" class="flex-1 sm:flex-none bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-sm px-5 py-2.5 rounded-xl shadow-lg shadow-indigo-600/20 transition flex items-center justify-center gap-2">
+                  <i data-lucide="play" class="w-4 h-4"></i>
+                  <span>Start Screen Share</span>
+                </button>
+
+                <button id="btn-demo-stream" title="Use a generated animated canvas stream to test without sharing your real screen" class="bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium text-xs sm:text-sm px-4 py-2.5 rounded-xl border border-slate-700 transition flex items-center justify-center gap-2">
+                  <i data-lucide="sparkles" class="w-4 h-4 text-amber-400"></i>
+                  <span>Test Canvas Stream</span>
+                </button>
+
+                <button id="btn-stop-share" class="hidden bg-rose-600 hover:bg-rose-500 text-white font-semibold text-sm px-5 py-2.5 rounded-xl shadow-lg shadow-rose-600/20 transition flex items-center justify-center gap-2">
+                  <i data-lucide="square" class="w-4 h-4"></i>
+                  <span>Stop Sharing</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Column (5 cols): Serverless Signaling Steps -->
+        <div class="lg:col-span-5 space-y-5">
+          <!-- Step 1 & 2: Offer Code Output -->
+          <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-3">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <span class="w-6 h-6 rounded-full bg-indigo-500/20 text-indigo-400 font-mono text-xs font-bold flex items-center justify-center border border-indigo-500/30">1</span>
+                <h3 class="font-semibold text-white text-sm">Your Offer Code</h3>
+              </div>
+              <div class="flex items-center gap-2">
+                <label class="inline-flex items-center gap-1.5 text-[11px] text-slate-400 cursor-pointer" title="Toggle between compact Base64 token and raw JSON SDP">
+                  <input id="host-compact-toggle" type="checkbox" checked class="rounded bg-slate-800 border-slate-600 text-indigo-500 focus:ring-0" />
+                  <span>Compact Code</span>
+                </label>
+              </div>
+            </div>
+
+            <p class="text-xs text-slate-400">
+              Once you start sharing, your self-contained Offer Code appears below. Send this to your Viewer.
+            </p>
+
+            <div class="relative">
+              <textarea id="host-offer-output" readonly rows="4" placeholder="Click 'Start Screen Share' to generate your Offer Code..." class="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 font-mono text-xs text-indigo-300 placeholder-slate-600 focus:outline-none resize-none"></textarea>
+              <div id="host-ice-spinner" class="hidden absolute inset-0 bg-slate-950/85 backdrop-blur-xs rounded-xl flex flex-col items-center justify-center gap-2 text-xs text-indigo-300">
+                <i data-lucide="loader-2" class="w-5 h-5 animate-spin"></i>
+                <span>Gathering network ICE candidates...</span>
+              </div>
+            </div>
+
+            <button id="btn-copy-offer" disabled class="w-full bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed text-white font-medium text-xs sm:text-sm py-2.5 px-4 rounded-xl border border-slate-700 transition flex items-center justify-center gap-2">
+              <i data-lucide="copy" class="w-4 h-4"></i>
+              <span id="copy-offer-label">Copy Offer Code</span>
+            </button>
+          </div>
+
+          <!-- Step 3: Paste Viewer Answer Code -->
+          <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-3">
+            <div class="flex items-center gap-2">
+              <span class="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-400 font-mono text-xs font-bold flex items-center justify-center border border-emerald-500/30">2</span>
+              <h3 class="font-semibold text-white text-sm">Paste Viewer's Answer Code</h3>
+            </div>
+
+            <p class="text-xs text-slate-400">
+              After the Viewer pastes your Offer Code, they will get an Answer Code. Paste it here to complete the P2P link.
+            </p>
+
+            <textarea id="host-answer-input" rows="4" placeholder="Paste Viewer's Answer Code here..." class="w-full bg-slate-950 border border-slate-800 focus:border-emerald-500/60 rounded-xl p-3 font-mono text-xs text-emerald-300 placeholder-slate-600 focus:outline-none resize-none"></textarea>
+
+            <button id="btn-host-connect" disabled class="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold text-xs sm:text-sm py-2.5 px-4 rounded-xl shadow-lg shadow-emerald-600/20 transition flex items-center justify-center gap-2">
+              <i data-lucide="link" class="w-4 h-4"></i>
+              <span>Connect to Viewer</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 3: VIEWER WORKFLOW -->
+    <section id="viewer-view" class="hidden space-y-6">
+      <!-- Viewer Header Bar -->
+      <div class="flex flex-wrap items-center justify-between gap-4 bg-slate-900/80 border border-slate-800 rounded-2xl p-4 sm:px-6">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+            <i data-lucide="tv" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h2 class="font-bold text-white text-base sm:text-lg">Viewer Receiver Console</h2>
+            <p class="text-xs text-slate-400">Paste a Host's Offer Code to generate your Answer and watch live</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-3">
+          <div id="viewer-status-badge" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700">
+            <span class="relative flex h-2 w-2">
+              <span id="viewer-status-dot" class="relative inline-flex rounded-full h-2 w-2 bg-slate-400"></span>
+            </span>
+            <span id="viewer-status-text">Waiting for Host Offer</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- Left Column (5 cols): Signaling Exchange -->
+        <div class="lg:col-span-5 space-y-5">
+          <!-- Step 1: Paste Host Offer -->
+          <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-3">
+            <div class="flex items-center gap-2">
+              <span class="w-6 h-6 rounded-full bg-indigo-500/20 text-indigo-400 font-mono text-xs font-bold flex items-center justify-center border border-indigo-500/30">1</span>
+              <h3 class="font-semibold text-white text-sm">Paste Host's Offer Code</h3>
+            </div>
+            <p class="text-xs text-slate-400">
+              Paste the Offer Code shared by the Host below, then click Generate Answer Code.
+            </p>
+            <textarea id="viewer-offer-input" rows="4" placeholder="Paste Host's Offer Code here..." class="w-full bg-slate-950 border border-slate-800 focus:border-indigo-500/60 rounded-xl p-3 font-mono text-xs text-indigo-300 placeholder-slate-600 focus:outline-none resize-none"></textarea>
+
+            <button id="btn-generate-answer" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs sm:text-sm py-2.5 px-4 rounded-xl shadow-lg shadow-indigo-600/20 transition flex items-center justify-center gap-2">
+              <i data-lucide="cpu" class="w-4 h-4"></i>
+              <span>Generate Answer Code</span>
+            </button>
+          </div>
+
+          <!-- Step 2: Copy Answer Code -->
+          <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-3">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <span class="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-400 font-mono text-xs font-bold flex items-center justify-center border border-emerald-500/30">2</span>
+                <h3 class="font-semibold text-white text-sm">Your Answer Code</h3>
+              </div>
+              <label class="inline-flex items-center gap-1.5 text-[11px] text-slate-400 cursor-pointer">
+                <input id="viewer-compact-toggle" type="checkbox" checked class="rounded bg-slate-800 border-slate-600 text-emerald-500 focus:ring-0" />
+                <span>Compact Code</span>
+              </label>
+            </div>
+            <p class="text-xs text-slate-400">
+              Copy this Answer Code and send it back to the Host so they can complete the connection.
+            </p>
+
+            <div class="relative">
+              <textarea id="viewer-answer-output" readonly rows="4" placeholder="Your Answer Code will appear here..." class="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 font-mono text-xs text-emerald-300 placeholder-slate-600 focus:outline-none resize-none"></textarea>
+              <div id="viewer-ice-spinner" class="hidden absolute inset-0 bg-slate-950/85 backdrop-blur-xs rounded-xl flex flex-col items-center justify-center gap-2 text-xs text-emerald-300">
+                <i data-lucide="loader-2" class="w-5 h-5 animate-spin"></i>
+                <span>Gathering ICE candidates...</span>
+              </div>
+            </div>
+
+            <button id="btn-copy-answer" disabled class="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold text-xs sm:text-sm py-2.5 px-4 rounded-xl transition flex items-center justify-center gap-2">
+              <i data-lucide="copy" class="w-4 h-4"></i>
+              <span id="copy-answer-label">Copy Answer Code</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Right Column (7 cols): Full-Featured Remote Video Player -->
+        <div class="lg:col-span-7">
+          <div id="viewer-player-card" class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl flex flex-col">
+            <!-- Player Top Bar -->
+            <div class="px-4 py-3 border-b border-slate-800 flex items-center justify-between bg-slate-925/60">
+              <div class="flex items-center gap-2 text-xs font-medium text-slate-300">
+                <i data-lucide="radio" class="w-4 h-4 text-emerald-400"></i>
+                <span>Remote P2P Stream</span>
+              </div>
+              <button id="btn-toggle-stats" class="text-[11px] font-mono px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition flex items-center gap-1.5">
+                <i data-lucide="activity" class="w-3.5 h-3.5 text-indigo-400"></i>
+                <span>Stats Overlay</span>
+              </button>
+            </div>
+
+            <!-- Video Container -->
+            <div id="viewer-video-wrapper" class="relative aspect-video bg-slate-950 flex items-center justify-center overflow-hidden group">
+              <video id="viewer-remote-video" autoplay playsinline class="w-full h-full object-contain hidden"></video>
+
+              <!-- Live Telemetry Overlay -->
+              <div id="viewer-stats-overlay" class="hidden absolute top-3 left-3 z-20 bg-slate-950/80 backdrop-blur-md border border-slate-700/70 rounded-xl px-3 py-2 font-mono text-[11px] text-slate-200 space-y-0.5 pointer-events-none shadow-lg">
+                <div class="flex items-center justify-between gap-4">
+                  <span class="text-slate-400">RES:</span>
+                  <span id="stat-res" class="text-emerald-400 font-semibold">-- x --</span>
+                </div>
+                <div class="flex items-center justify-between gap-4">
+                  <span class="text-slate-400">FPS:</span>
+                  <span id="stat-fps" class="text-indigo-400 font-semibold">--</span>
+                </div>
+                <div class="flex items-center justify-between gap-4">
+                  <span class="text-slate-400">BITRATE:</span>
+                  <span id="stat-bitrate" class="text-amber-400 font-semibold">-- kbps</span>
+                </div>
+                <div class="flex items-center justify-between gap-4">
+                  <span class="text-slate-400">ICE:</span>
+                  <span id="stat-ice" class="text-slate-300">--</span>
+                </div>
+              </div>
+
+              <!-- Autoplay Unmute Prompt Overlay (in case browser blocks unmuted autoplay) -->
+              <button id="btn-unmute-overlay" class="hidden absolute top-3 right-3 z-20 bg-indigo-600/90 hover:bg-indigo-500 text-white text-xs font-medium px-3 py-1.5 rounded-xl shadow-lg flex items-center gap-1.5 backdrop-blur-xs">
+                <i data-lucide="volume-x" class="w-4 h-4"></i>
+                <span>Click to Unmute</span>
+              </button>
+
+              <!-- Waiting Placeholder -->
+              <div id="viewer-placeholder" class="text-center p-6 max-w-sm">
+                <div class="w-14 h-14 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center mx-auto mb-3 text-slate-500">
+                  <i data-lucide="airplay" class="w-7 h-7"></i>
+                </div>
+                <p class="text-sm font-medium text-slate-300 mb-1">Awaiting Remote Video Stream</p>
+                <p class="text-xs text-slate-500">Complete Steps 1 & 2 on the left. Once the Host pastes your Answer Code, their screen will appear here automatically.</p>
+              </div>
+            </div>
+
+            <!-- Player Control Bar -->
+            <div class="px-4 py-3 bg-slate-900 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
+              <!-- Audio Controls -->
+              <div class="flex items-center gap-2.5">
+                <button id="btn-mute-toggle" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 transition" title="Mute / Unmute">
+                  <i id="icon-volume" data-lucide="volume-2" class="w-4 h-4"></i>
+                </button>
+                <input id="volume-slider" type="range" min="0" max="1" step="0.05" value="1" class="w-24 sm:w-28" title="Volume" />
+              </div>
+
+              <!-- Display Mode Controls (PiP & Fullscreen) -->
+              <div class="flex items-center gap-2">
+                <button id="btn-pip" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 border border-slate-700/80 transition flex items-center gap-1.5" title="Picture-in-Picture">
+                  <i data-lucide="picture-in-picture-2" class="w-4 h-4 text-indigo-400"></i>
+                  <span class="hidden sm:inline">PiP</span>
+                </button>
+                <button id="btn-fullscreen" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 border border-slate-700/80 transition flex items-center gap-1.5" title="Fullscreen">
+                  <i data-lucide="maximize" class="w-4 h-4 text-emerald-400"></i>
+                  <span class="hidden sm:inline">Fullscreen</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Footer -->
+  <footer class="border-t border-slate-800/60 py-4 text-center text-xs text-slate-500">
+    <p>BeamP2P uses public STUN servers for NAT traversal and direct WebRTC media channels. Zero media ever touches a server.</p>
+  </footer>
+
+  <!-- Application Logic -->
+  <script>
+    // Initialize Lucide icons on initial render
+    lucide.createIcons();
+
+    // =========================================================================
+    // 1. CONFIGURATION & APPLICATION STATE
+    // =========================================================================
+    const RTC_CONFIG = {
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' },
+        { urls: 'stun:stun2.l.google.com:19302' }
+      ]
+    };
+
+    const state = {
+      role: null, // 'host' | 'viewer'
+      pc: null,
+      localStream: null,
+      remoteStream: null,
+      rawOfferSDP: null,
+      rawAnswerSDP: null,
+      syntheticAnimId: null,
+      statsVisible: false,
+      statsIntervalId: null,
+      lastBytesReceived: 0,
+      lastStatsTimestamp: 0
+    };
+
+    // =========================================================================
+    // 2. UI HELPERS (TOASTS, CLIPBOARD, STATUS BADGES)
+    // =========================================================================
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const colors = {
+        info: 'bg-slate-900/95 border-indigo-500/40 text-slate-100',
+        success: 'bg-slate-900/95 border-emerald-500/40 text-emerald-200',
+        warning: 'bg-slate-900/95 border-amber-500/40 text-amber-200',
+        error: 'bg-slate-900/95 border-rose-500/40 text-rose-200'
+      };
+      const icons = {
+        info: 'info',
+        success: 'check-circle-2',
+        warning: 'alert-triangle',
+        error: 'alert-circle'
+      };
+
+      const toast = document.createElement('div');
+      toast.className = `pointer-events-auto flex items-start gap-2.5 px-4 py-3 rounded-xl border backdrop-blur-md shadow-xl text-xs transition-all duration-200 ${colors[type] || colors.info}`;
+      toast.innerHTML = `
+        <i data-lucide="${icons[type] || 'info'}" class="w-4 h-4 shrink-0 mt-0.5"></i>
+        <span class="leading-relaxed">${message}</span>
+      `;
+      container.appendChild(toast);
+      lucide.createIcons({ root: toast });
+
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateY(-6px)';
+        setTimeout(() => toast.remove(), 200);
+      }, 4000);
+    }
+
+    function copyTextToClipboard(text, onSuccess) {
+      if (!text) return;
+      const tempArea = document.createElement('textarea');
+      tempArea.value = text;
+      tempArea.style.position = 'fixed';
+      tempArea.style.opacity = '0';
+      document.body.appendChild(tempArea);
+      tempArea.focus();
+      tempArea.select();
+      try {
+        document.execCommand('copy');
+        if (onSuccess) onSuccess();
+      } catch (err) {
+        showToast('Failed to copy automatically. Please select the text and copy manually.', 'warning');
+      }
+      document.body.removeChild(tempArea);
+    }
+
+    function updateStatusBadge(role, statusType, text) {
+      const badge = document.getElementById(`${role}-status-badge`);
+      const dot = document.getElementById(`${role}-status-dot`);
+      const label = document.getElementById(`${role}-status-text`);
+      if (!badge || !dot || !label) return;
+
+      label.textContent = text;
+      badge.className = 'inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border ';
+      dot.className = 'relative inline-flex rounded-full h-2 w-2 ';
+
+      if (statusType === 'connected') {
+        badge.className += 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
+        dot.className += 'bg-emerald-400 animate-pulse-ring';
+      } else if (statusType === 'waiting' || statusType === 'gathering') {
+        badge.className += 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30';
+        dot.className += 'bg-indigo-400 animate-pulse-ring';
+      } else if (statusType === 'disconnected') {
+        badge.className += 'bg-rose-500/15 text-rose-300 border-rose-500/30';
+        dot.className += 'bg-rose-400';
+      } else {
+        badge.className += 'bg-slate-800 text-slate-300 border-slate-700';
+        dot.className += 'bg-slate-400';
+      }
+    }
+
+    // =========================================================================
+    // 3. SERVERLESS SIGNALING CODEC & ICE GATHERING
+    // =========================================================================
+    function formatSignalingPayload(sessionDesc, compact = true) {
+      const payloadObj = {
+        type: sessionDesc.type,
+        sdp: sessionDesc.sdp
+      };
+      const jsonStr = JSON.stringify(payloadObj);
+      if (!compact) return JSON.stringify(payloadObj, null, 2);
+
+      // UTF-8 safe Base64 encoding with BEAM1_ prefix
+      const bytes = new TextEncoder().encode(jsonStr);
+      let binary = '';
+      for (let i = 0; i < bytes.length; i++) {
+        binary += String.fromCharCode(bytes[i]);
+      }
+      return 'BEAM1_' + btoa(binary);
+    }
+
+    function parseSignalingPayload(rawInput) {
+      const trimmed = (rawInput || '').trim();
+      if (!trimmed) {
+        throw new Error('Signaling code is empty.');
+      }
+
+      let jsonStr = trimmed;
+      if (trimmed.startsWith('BEAM1_')) {
+        const b64 = trimmed.slice(6).replace(/\s+/g, '');
+        const binary = atob(b64);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) {
+          bytes[i] = binary.charCodeAt(i);
+        }
+        jsonStr = new TextDecoder().decode(bytes);
+      }
+
+      const parsed = JSON.parse(jsonStr);
+      if (!parsed || !parsed.type || !parsed.sdp) {
+        throw new Error('Missing SDP type or payload.');
+      }
+      return parsed;
+    }
+
+    function waitForIceGatheringComplete(pc, timeoutMs = 2500) {
+      return new Promise((resolve) => {
+        if (pc.iceGatheringState === 'complete') {
+          resolve();
+          return;
+        }
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          pc.removeEventListener('icegatheringstatechange', onStateChange);
+          resolve();
+        };
+        const onStateChange = () => {
+          if (pc.iceGatheringState === 'complete') {
+            finish();
+          }
+        };
+        pc.addEventListener('icegatheringstatechange', onStateChange);
+        setTimeout(finish, timeoutMs);
+      });
+    }
+
+    // =========================================================================
+    // 4. CAPTURE CONSTRAINTS & SYNTHETIC TEST STREAM
+    // =========================================================================
+    function buildDisplayMediaConstraints() {
+      const resVal = document.getElementById('opt-resolution').value;
+      const fpsVal = parseInt(document.getElementById('opt-fps').value, 10) || 30;
+      const includeAudio = document.getElementById('opt-audio').checked;
+
+      const videoConstraints = {
+        frameRate: { ideal: fpsVal, max: fpsVal }
+      };
+
+      if (resVal === '1080') {
+        videoConstraints.width = { ideal: 1920 };
+        videoConstraints.height = { ideal: 1080 };
+      } else if (resVal === '720') {
+        videoConstraints.width = { ideal: 1280 };
+        videoConstraints.height = { ideal: 720 };
+      }
+
+      return {
+        video: videoConstraints,
+        audio: includeAudio
+      };
+    }
+
+    function createSyntheticCanvasStream() {
+      const canvas = document.getElementById('synthetic-canvas');
+      const ctx = canvas.getContext('2d');
+      const fps = parseInt(document.getElementById('opt-fps').value, 10) || 30;
+      const startTime = performance.now();
+
+      function drawFrame(now) {
+        const elapsed = (now - startTime) / 1000;
+        const w = canvas.width;
+        const h = canvas.height;
+
+        // Deep slate gradient background
+        const grad = ctx.createLinearGradient(0, 0, w, h);
+        grad.addColorStop(0, '#0f172a');
+        grad.addColorStop(1, '#1e1b4b');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+
+        // Subtle animated grid
+        ctx.strokeStyle = 'rgba(99, 102, 241, 0.14)';
+        ctx.lineWidth = 1;
+        const offset = (elapsed * 40) % 40;
+        for (let x = offset; x < w; x += 40) {
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, h);
+          ctx.stroke();
+        }
+        for (let y = offset; y < h; y += 40) {
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(w, y);
+          ctx.stroke();
+        }
+
+        // Bouncing orb to prove real-time low-latency motion
+        const orbX = w / 2 + Math.cos(elapsed * 2.1) * 320;
+        const orbY = h / 2 + Math.sin(elapsed * 2.9) * 160;
+        ctx.beginPath();
+        ctx.arc(orbX, orbY, 36, 0, Math.PI * 2);
+        ctx.fillStyle = '#6366f1';
+        ctx.fill();
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#a5b4fc';
+        ctx.stroke();
+
+        // Live telemetry clock overlay
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = 'bold 42px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('BeamP2P Live Synthetic Stream', w / 2, h / 2 - 40);
+
+        ctx.fillStyle = '#34d399';
+        ctx.font = '600 32px "JetBrains Mono", monospace';
+        ctx.fillText(`UPTIME: ${elapsed.toFixed(2)}s  |  ${fps} FPS`, w / 2, h / 2 + 25);
+
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '20px Inter, sans-serif';
+        ctx.fillText('WebRTC Direct Peer-to-Peer Verification Feed', w / 2, h / 2 + 80);
+
+        state.syntheticAnimId = requestAnimationFrame(drawFrame);
+      }
+
+      state.syntheticAnimId = requestAnimationFrame(drawFrame);
+      return canvas.captureStream(fps);
+    }
+
+    /**
+     * Check whether the current document's Permissions Policy allows display-capture.
+     */
+    function isDisplayCaptureAllowedByPolicy() {
+      try {
+        if (document.featurePolicy && typeof document.featurePolicy.allowsFeature === 'function') {
+          return document.featurePolicy.allowsFeature('display-capture');
+        }
+        if (document.permissionsPolicy && typeof document.permissionsPolicy.allowsFeature === 'function') {
+          return document.permissionsPolicy.allowsFeature('display-capture');
+        }
+      } catch (e) {
+        // Ignore featurePolicy inspection errors
+      }
+      return true;
+    }
+
+    /**
+     * Download the current single-file HTML app so the user can open it locally
+     * in a top-level browser tab where display-capture is unrestricted.
+     */
+    function downloadStandaloneHtml() {
+      const htmlContent = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+      const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'beamp2p-screenshare.html';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('Downloaded beamp2p-screenshare.html — open it in any browser tab to capture your real screen!', 'success');
+    }
+
+    async function startHostCapture(useSynthetic = false) {
+      try {
+        cleanupPeerAndMedia();
+
+        // Proactively fall back to synthetic stream if Permissions Policy blocks display-capture
+        if (!useSynthetic && !isDisplayCaptureAllowedByPolicy()) {
+          document.getElementById('sandbox-warning-banner').classList.remove('hidden');
+          showToast('Embedded preview blocks screen capture — starting Synthetic Test Stream instead.', 'warning');
+          useSynthetic = true;
+        }
+
+        let stream;
+        if (useSynthetic) {
+          stream = createSyntheticCanvasStream();
+          showToast('Started synthetic 720p test stream.', 'info');
+        } else {
+          if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+            throw new Error('getDisplayMedia is not supported in this browser environment.');
+          }
+          const constraints = buildDisplayMediaConstraints();
+          stream = await navigator.mediaDevices.getDisplayMedia(constraints);
+        }
+
+        state.localStream = stream;
+
+        // Attach local preview
+        const previewVideo = document.getElementById('host-preview-video');
+        const placeholder = document.getElementById('host-preview-placeholder');
+        previewVideo.srcObject = stream;
+        previewVideo.classList.remove('hidden');
+        placeholder.classList.add('hidden');
+
+        // Display track metadata
+        const videoTrack = stream.getVideoTracks()[0];
+        if (videoTrack) {
+          const settings = videoTrack.getSettings();
+          const w = settings.width || 1280;
+          const h = settings.height || 720;
+          const fps = Math.round(settings.frameRate || 30);
+          const hasAudio = stream.getAudioTracks().length > 0;
+          document.getElementById('host-stream-meta').textContent =
+            `${w}x${h} @ ${fps}fps • ${hasAudio ? 'Audio ON' : 'No Audio'}`;
+
+          // Automatically stop session if user clicks browser's native "Stop sharing" bar
+          videoTrack.addEventListener('ended', () => {
+            showToast('Screen sharing ended by browser.', 'info');
+            stopHostSharing();
+          });
+        }
+
+        // Toggle Host UI buttons
+        document.getElementById('btn-start-share').classList.add('hidden');
+        document.getElementById('btn-demo-stream').classList.add('hidden');
+        document.getElementById('btn-stop-share').classList.remove('hidden');
+
+        // Initialize RTCPeerConnection and create Offer
+        await createHostOffer(stream);
+
+      } catch (err) {
+        const isPermissionOrIframeBlocked =
+          err.name === 'NotAllowedError' ||
+          err.name === 'SecurityError' ||
+          (err.message && err.message.toLowerCase().includes('permissions policy'));
+
+        if (isPermissionOrIframeBlocked && !useSynthetic) {
+          const banner = document.getElementById('sandbox-warning-banner');
+          const reasonEl = document.getElementById('sandbox-warning-reason');
+          reasonEl.innerHTML = `This sandboxed iframe restricts <code>display-capture</code> (<code>${err.name}</code>). Automatically switching to the <strong>Synthetic Test Stream</strong> so you can test P2P streaming, or click <strong>Download HTML</strong> to run in a full browser tab.`;
+          banner.classList.remove('hidden');
+          showToast('Screen capture restricted in preview iframe — switching to Synthetic Test Stream.', 'warning');
+          await startHostCapture(true);
+          return;
+        } else {
+          showToast(`Capture error: ${err.message || err.name}`, 'error');
+        }
+        updateStatusBadge('host', 'idle', 'Idle — Ready to Share');
+      }
+    }
+
+    async function createHostOffer(stream) {
+      updateStatusBadge('host', 'gathering', 'Gathering ICE Candidates...');
+      document.getElementById('host-ice-spinner').classList.remove('hidden');
+
+      const pc = new RTCPeerConnection(RTC_CONFIG);
+      state.pc = pc;
+
+      // Add all local audio/video tracks to the PeerConnection
+      stream.getTracks().forEach((track) => {
+        pc.addTrack(track, stream);
+      });
+
+      // Monitor P2P connection state
+      pc.onconnectionstatechange = () => {
+        const s = pc.connectionState;
+        if (s === 'connected') {
+          updateStatusBadge('host', 'connected', 'Connected — Streaming Live');
+          showToast('Viewer connected! Your screen is now streaming P2P.', 'success');
+        } else if (s === 'disconnected' || s === 'failed' || s === 'closed') {
+          updateStatusBadge('host', 'disconnected', 'Peer Disconnected');
+        }
+      };
+
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+
+      // Wait for ICE gathering to finish so Offer Code is 100% self-contained
+      await waitForIceGatheringComplete(pc, 2500);
+
+      state.rawOfferSDP = pc.localDescription;
+      const isCompact = document.getElementById('host-compact-toggle').checked;
+      document.getElementById('host-offer-output').value = formatSignalingPayload(state.rawOfferSDP, isCompact);
+
+      document.getElementById('host-ice-spinner').classList.add('hidden');
+      document.getElementById('btn-copy-offer').disabled = false;
+      document.getElementById('btn-host-connect').disabled = false;
+
+      updateStatusBadge('host', 'waiting', 'Offer Ready — Waiting for Viewer');
+      showToast('Offer Code generated! Copy and send it to your Viewer.', 'success');
+    }
+
+    async function handleHostConnectAnswer() {
+      if (!state.pc) {
+        showToast('Start sharing your screen first before connecting an Answer Code.', 'warning');
+        return;
+      }
+
+      const rawInput = document.getElementById('host-answer-input').value;
+      try {
+        const answerDesc = parseSignalingPayload(rawInput);
+        if (answerDesc.type !== 'answer') {
+          throw new Error(`Expected an "answer" code, but received "${answerDesc.type}".`);
+        }
+
+        await state.pc.setRemoteDescription(new RTCSessionDescription(answerDesc));
+        updateStatusBadge('host', 'waiting', 'Connecting to Viewer...');
+        showToast('Answer Code accepted! Establishing direct P2P tunnel...', 'info');
+      } catch (err) {
+        showToast(`Invalid Answer Code: ${err.message}`, 'error');
+      }
+    }
+
+    function stopHostSharing() {
+      cleanupPeerAndMedia();
+
+      const previewVideo = document.getElementById('host-preview-video');
+      previewVideo.srcObject = null;
+      previewVideo.classList.add('hidden');
+      document.getElementById('host-preview-placeholder').classList.remove('hidden');
+      document.getElementById('host-stream-meta').textContent = 'No active source';
+
+      document.getElementById('btn-start-share').classList.remove('hidden');
+      document.getElementById('btn-demo-stream').classList.remove('hidden');
+      document.getElementById('btn-stop-share').classList.add('hidden');
+
+      document.getElementById('host-offer-output').value = '';
+      document.getElementById('host-answer-input').value = '';
+      document.getElementById('btn-copy-offer').disabled = true;
+      document.getElementById('btn-host-connect').disabled = true;
+      state.rawOfferSDP = null;
+
+      updateStatusBadge('host', 'idle', 'Idle — Ready to Share');
+    }
+
+    // =========================================================================
+    // 5. VIEWER WORKFLOW LOGIC
+    // =========================================================================
+
+    async function handleViewerGenerateAnswer() {
+      const rawOffer = document.getElementById('viewer-offer-input').value;
+
+      try {
+        const offerDesc = parseSignalingPayload(rawOffer);
+        if (offerDesc.type !== 'offer') {
+          throw new Error(`Expected an "offer" code, but received "${offerDesc.type}".`);
+        }
+
+        cleanupPeerAndMedia();
+        updateStatusBadge('viewer', 'gathering', 'Processing Offer & Gathering ICE...');
+        document.getElementById('viewer-ice-spinner').classList.remove('hidden');
+
+        const pc = new RTCPeerConnection(RTC_CONFIG);
+        state.pc = pc;
+
+        // Handle incoming audio/video tracks from Host
+        pc.ontrack = (event) => {
+          const remoteVideo = document.getElementById('viewer-remote-video');
+          const placeholder = document.getElementById('viewer-placeholder');
+
+          if (event.streams && event.streams[0]) {
+            state.remoteStream = event.streams[0];
+            remoteVideo.srcObject = event.streams[0];
+          } else {
+            if (!state.remoteStream) {
+              state.remoteStream = new MediaStream();
+            }
+            state.remoteStream.addTrack(event.track);
+            remoteVideo.srcObject = state.remoteStream;
+          }
+
+          remoteVideo.classList.remove('hidden');
+          placeholder.classList.add('hidden');
+
+          // Attempt playback (handle autoplay policy gracefully)
+          remoteVideo.play().catch(() => {
+            remoteVideo.muted = true;
+            updateMuteIcon(true);
+            document.getElementById('btn-unmute-overlay').classList.remove('hidden');
+            remoteVideo.play().catch(() => {});
+          });
+
+          if (state.statsVisible) {
+            document.getElementById('viewer-stats-overlay').classList.remove('hidden');
+          }
+          startViewerTelemetryLoop();
+        };
+
+        pc.onconnectionstatechange = () => {
+          const s = pc.connectionState;
+          if (s === 'connected') {
+            updateStatusBadge('viewer', 'connected', 'Connected — Watching Live');
+            showToast('Connected to Host stream!', 'success');
+          } else if (s === 'disconnected' || s === 'failed' || s === 'closed') {
+            updateStatusBadge('viewer', 'disconnected', 'Stream Disconnected');
+            stopViewerTelemetryLoop();
+          }
+        };
+
+        await pc.setRemoteDescription(new RTCSessionDescription(offerDesc));
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+
+        // Wait for all Viewer ICE candidates
+        await waitForIceGatheringComplete(pc, 2500);
+
+        state.rawAnswerSDP = pc.localDescription;
+        const isCompact = document.getElementById('viewer-compact-toggle').checked;
+        document.getElementById('viewer-answer-output').value = formatSignalingPayload(state.rawAnswerSDP, isCompact);
+
+        document.getElementById('viewer-ice-spinner').classList.add('hidden');
+        document.getElementById('btn-copy-answer').disabled = false;
+
+        updateStatusBadge('viewer', 'waiting', 'Answer Ready — Send to Host');
+        showToast('Answer Code generated! Copy and send it back to the Host.', 'success');
+
+      } catch (err) {
+        document.getElementById('viewer-ice-spinner').classList.add('hidden');
+        updateStatusBadge('viewer', 'idle', 'Waiting for Host Offer');
+        showToast(`Could not process Offer Code: ${err.message}`, 'error');
+      }
+    }
+
+    /**
+     * Periodically poll WebRTC inbound-rtp stats & video element dimensions
+     */
+    function startViewerTelemetryLoop() {
+      stopViewerTelemetryLoop();
+      state.lastBytesReceived = 0;
+      state.lastStatsTimestamp = performance.now();
+
+      state.statsIntervalId = setInterval(async () => {
+        const video = document.getElementById('viewer-remote-video');
+        if (video && video.videoWidth && video.videoHeight) {
+          document.getElementById('stat-res').textContent = `${video.videoWidth}x${video.videoHeight}`;
+        }
+
+        if (!state.pc) return;
+        try {
+          const stats = await state.pc.getStats();
+          stats.forEach((report) => {
+            if (report.type === 'inbound-rtp' && report.kind === 'video') {
+              if (typeof report.framesPerSecond === 'number') {
+                document.getElementById('stat-fps').textContent = `${Math.round(report.framesPerSecond)} fps`;
+              }
+              const now = report.timestamp || performance.now();
+              if (state.lastBytesReceived > 0 && now > state.lastStatsTimestamp) {
+                const deltaBytes = report.bytesReceived - state.lastBytesReceived;
+                const deltaSec = (now - state.lastStatsTimestamp) / 1000;
+                const kbps = Math.round((deltaBytes * 8) / 1000 / deltaSec);
+                if (kbps >= 0) {
+                  document.getElementById('stat-bitrate').textContent = `${kbps} kbps`;
+                }
+              }
+              state.lastBytesReceived = report.bytesReceived;
+              state.lastStatsTimestamp = now;
+            }
+            if (report.type === 'candidate-pair' && report.state === 'succeeded') {
+              document.getElementById('stat-ice').textContent = 'P2P Direct';
+            }
+          });
+        } catch (e) {
+          // Ignore transient stats errors
+        }
+      }, 1000);
+    }
+
+    function stopViewerTelemetryLoop() {
+      if (state.statsIntervalId) {
+        clearInterval(state.statsIntervalId);
+        state.statsIntervalId = null;
+      }
+    }
+
+    function updateMuteIcon(isMuted) {
+      const icon = document.getElementById('icon-volume');
+      icon.setAttribute('data-lucide', isMuted ? 'volume-x' : 'volume-2');
+      lucide.createIcons({ root: document.getElementById('btn-mute-toggle') });
+    }
+
+    // =========================================================================
+    // 6. CLEANUP & NAVIGATION
+    // =========================================================================
+
+    function cleanupPeerAndMedia() {
+      stopViewerTelemetryLoop();
+
+      if (state.syntheticAnimId) {
+        cancelAnimationFrame(state.syntheticAnimId);
+        state.syntheticAnimId = null;
+      }
+
+      if (state.localStream) {
+        state.localStream.getTracks().forEach((t) => t.stop());
+        state.localStream = null;
+      }
+
+      if (state.pc) {
+        try {
+          state.pc.close();
+        } catch (e) {}
+        state.pc = null;
+      }
+    }
+
+    function selectRole(role) {
+      state.role = role;
+      document.getElementById('role-selection-view').classList.add('hidden');
+      document.getElementById('btn-reset-all').classList.remove('hidden');
+
+      if (role === 'host') {
+        document.getElementById('host-view').classList.remove('hidden');
+        document.getElementById('viewer-view').classList.add('hidden');
+
+        // Proactively detect if running inside an iframe or restricted Permissions Policy
+        if (window.self !== window.top || !isDisplayCaptureAllowedByPolicy()) {
+          document.getElementById('sandbox-warning-banner').classList.remove('hidden');
+        }
+      } else {
+        document.getElementById('viewer-view').classList.remove('hidden');
+        document.getElementById('host-view').classList.add('hidden');
+      }
+    }
+
+    function resetToRoleSelection() {
+      stopHostSharing();
+      cleanupPeerAndMedia();
+
+      const remoteVideo = document.getElementById('viewer-remote-video');
+      remoteVideo.srcObject = null;
+      remoteVideo.classList.add('hidden');
+      document.getElementById('viewer-placeholder').classList.remove('hidden');
+      document.getElementById('viewer-stats-overlay').classList.add('hidden');
+      document.getElementById('viewer-offer-input').value = '';
+      document.getElementById('viewer-answer-output').value = '';
+      document.getElementById('btn-copy-answer').disabled = true;
+      state.rawAnswerSDP = null;
+      updateStatusBadge('viewer', 'idle', 'Waiting for Host Offer');
+
+      document.getElementById('host-view').classList.add('hidden');
+      document.getElementById('viewer-view').classList.add('hidden');
+      document.getElementById('btn-reset-all').classList.add('hidden');
+      document.getElementById('role-selection-view').classList.remove('hidden');
+      state.role = null;
+    }
+
+    // =========================================================================
+    // 7. EVENT LISTENERS
+    // =========================================================================
+
+    // Role Selection & Header Navigation
+    document.getElementById('select-host-btn').addEventListener('click', () => selectRole('host'));
+    document.getElementById('select-viewer-btn').addEventListener('click', () => selectRole('viewer'));
+    document.getElementById('btn-reset-all').addEventListener('click', resetToRoleSelection);
+
+    document.getElementById('btn-how-it-works').addEventListener('click', () => {
+      document.getElementById('guide-panel').classList.toggle('hidden');
+    });
+    document.getElementById('btn-close-guide').addEventListener('click', () => {
+      document.getElementById('guide-panel').classList.add('hidden');
+    });
+
+    // Host Controls
+    document.getElementById('btn-start-share').addEventListener('click', () => startHostCapture(false));
+    document.getElementById('btn-demo-stream').addEventListener('click', () => startHostCapture(true));
+    document.getElementById('btn-start-synthetic').addEventListener('click', () => startHostCapture(true));
+    document.getElementById('btn-download-standalone').addEventListener('click', downloadStandaloneHtml);
+    document.getElementById('btn-stop-share').addEventListener('click', stopHostSharing);
+    document.getElementById('btn-host-connect').addEventListener('click', handleHostConnectAnswer);
+
+    document.getElementById('host-compact-toggle').addEventListener('change', (e) => {
+      if (state.rawOfferSDP) {
+        document.getElementById('host-offer-output').value =
+          formatSignalingPayload(state.rawOfferSDP, e.target.checked);
+      }
+    });
+
+    document.getElementById('btn-copy-offer').addEventListener('click', () => {
+      const val = document.getElementById('host-offer-output').value;
+      copyTextToClipboard(val, () => {
+        const label = document.getElementById('copy-offer-label');
+        label.textContent = 'Copied to Clipboard!';
+        showToast('Offer Code copied! Paste it into the Viewer tab.', 'success');
+        setTimeout(() => { label.textContent = 'Copy Offer Code'; }, 2200);
+      });
+    });
+
+    // Viewer Controls
+    document.getElementById('btn-generate-answer').addEventListener('click', handleViewerGenerateAnswer);
+
+    document.getElementById('viewer-compact-toggle').addEventListener('change', (e) => {
+      if (state.rawAnswerSDP) {
+        document.getElementById('viewer-answer-output').value =
+          formatSignalingPayload(state.rawAnswerSDP, e.target.checked);
+      }
+    });
+
+    document.getElementById('btn-copy-answer').addEventListener('click', () => {
+      const val = document.getElementById('viewer-answer-output').value;
+      copyTextToClipboard(val, () => {
+        const label = document.getElementById('copy-answer-label');
+        label.textContent = 'Copied to Clipboard!';
+        showToast('Answer Code copied! Paste it back into the Host tab.', 'success');
+        setTimeout(() => { label.textContent = 'Copy Answer Code'; }, 2200);
+      });
+    });
+
+    // Viewer Video Player Controls
+    const remoteVideoEl = document.getElementById('viewer-remote-video');
+
+    document.getElementById('btn-mute-toggle').addEventListener('click', () => {
+      remoteVideoEl.muted = !remoteVideoEl.muted;
+      updateMuteIcon(remoteVideoEl.muted);
+      if (!remoteVideoEl.muted) {
+        document.getElementById('btn-unmute-overlay').classList.add('hidden');
+      }
+    });
+
+    document.getElementById('btn-unmute-overlay').addEventListener('click', () => {
+      remoteVideoEl.muted = false;
+      updateMuteIcon(false);
+      document.getElementById('btn-unmute-overlay').classList.add('hidden');
+    });
+
+    document.getElementById('volume-slider').addEventListener('input', (e) => {
+      const vol = parseFloat(e.target.value);
+      remoteVideoEl.volume = vol;
+      remoteVideoEl.muted = vol === 0;
+      updateMuteIcon(remoteVideoEl.muted);
+    });
+
+    document.getElementById('btn-toggle-stats').addEventListener('click', () => {
+      state.statsVisible = !state.statsVisible;
+      const overlay = document.getElementById('viewer-stats-overlay');
+      if (state.statsVisible && !remoteVideoEl.classList.contains('hidden')) {
+        overlay.classList.remove('hidden');
+      } else {
+        overlay.classList.add('hidden');
+      }
+    });
+
+    document.getElementById('btn-pip').addEventListener('click', async () => {
+      try {
+        if (document.pictureInPictureElement) {
+          await document.exitPictureInPicture();
+        } else if (remoteVideoEl.readyState >= 2) {
+          await remoteVideoEl.requestPictureInPicture();
+        } else {
+          showToast('Wait for the remote video stream to start before entering PiP.', 'warning');
+        }
+      } catch (err) {
+        showToast(`Picture-in-Picture unavailable: ${err.message}`, 'warning');
+      }
+    });
+
+    document.getElementById('btn-fullscreen').addEventListener('click', async () => {
+      const wrapper = document.getElementById('viewer-video-wrapper');
+      try {
+        if (!document.fullscreenElement) {
+          await wrapper.requestFullscreen();
+        } else {
+          await document.exitFullscreen();
+        }
+      } catch (err) {
+        showToast(`Fullscreen unavailable: ${err.message}`, 'warning');
+      }
+    });
+
+    // Clean up media streams on tab unload
+    window.addEventListener('beforeunload', cleanupPeerAndMedia);
+  </script>
+</body>
+</html>
